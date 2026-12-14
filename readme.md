@@ -1,7 +1,10 @@
-## Ubox,run Ubuntu natively on your iPhone
+# Ubox
 
-- What it can do?
-Translating Linux to XNU,native speed,totally
-Some are used from my repo too,Lammk/KuDroid
-Work,just work
-Of course JIT needed
+Run Ubuntu natively on your iPhone.
+
+## What can it do?
+
+- Translating Linux to XNU — native speed, totally
+- Some parts are used from my other repo too: [Lammk/KuDroid](https://github.com/Lammk/KuDroid)
+- It just works
+- Of course, JIT is needed
