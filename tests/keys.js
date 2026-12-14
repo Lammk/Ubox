@@ -1,0 +1,12 @@
+const assert = require('node:assert/strict');
+const {key,text}=require('../web/keys');
+assert.equal(text('c',{Ctrl:true}),'\x03');
+assert.equal(text('z',{Ctrl:true}),'\x1a');
+assert.equal(text('a',{Alt:true,Shift:true}),'\x1bA');
+assert.equal(text('1',{Shift:true}),'!');
+assert.equal(key('Tab',{Shift:true}),'\x1b[Z');
+assert.equal(key('End',{},true),'\x1bOF');
+assert.equal(key('Del',{Ctrl:true}),'\x1b[3;5~');
+for(const [name,seq] of Object.entries({Ins:'[2~',Del:'[3~',End:'[F',Home:'[H',Esc:''})) assert.equal(key(name,{}),'\x1b'+seq);
+['OP','OQ','OR','OS','[15~','[17~','[18~','[19~','[20~','[21~','[23~','[24~'].forEach((seq,i)=>assert.equal(key('F'+(i+1),{}),'\x1b'+seq));
+console.log('Key sequences OK');

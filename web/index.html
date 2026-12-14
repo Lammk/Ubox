@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'self'">
+<title>Ubox</title>
+<link rel="stylesheet" href="xterm.css">
+<style>
+* { box-sizing:border-box }
+html,body { height:100%; margin:0; overflow:hidden; background:#0b1016; color:#e1e7f1; font:13px -apple-system,sans-serif }
+body { display:flex; flex-direction:column }
+main { flex:1; min-height:0; padding:5px 0 2px 5px; position:relative }
+.xterm .xterm-viewport { -webkit-overflow-scrolling:touch; touch-action:pan-y }
+#menu { position:absolute; top:10px; right:12px; z-index:20; display:none; gap:6px; padding:5px; background:#111923ee; border:1px solid #303c4b; border-radius:10px; backdrop-filter:blur(8px) }
+#menu.show { display:flex }
+#menu button { height:34px; min-width:54px; font-size:12px }
+#toast { position:absolute; top:12px; left:50%; transform:translateX(-50%); z-index:21; padding:6px 12px; border-radius:8px; background:#6aebbd; color:#071812; font-weight:600; font-size:12px; display:none; pointer-events:none }
+footer { background:#111923; padding:5px; display:flex; align-items:center; gap:5px; border-top:1px solid #25303c }
+nav { display:flex; overflow-x:auto; gap:5px; scrollbar-width:none; touch-action:pan-x }
+nav::-webkit-scrollbar { display:none }
+button { flex:none; min-width:42px; height:41px; padding:0 9px; border:1px solid #303c4b; border-radius:8px; color:inherit; background:#202c3a; font:600 13px -apple-system,sans-serif; -webkit-user-select:none; -webkit-tap-highlight-color:transparent; touch-action:manipulation }
+button[aria-pressed=true], button:active { color:#071812; background:#6aebbd }
+#fn { color:#6aebbd; background:#122b2a; border-color:#215044 }
+#paste { color:#e1e7f1; background:#182432; border-color:#2c3d4f }
+</style></head><body>
+<main id="screen">
+  <div id="menu"><button id="copy-btn">Copy</button><button id="paste-btn">Paste</button><button id="clear-btn">Clear</button></div>
+  <div id="toast">Copied</div>
+</main>
+<footer><button id="fn" aria-label="Toggle function keys row">Fn</button><button id="paste" aria-label="Paste from clipboard">Paste</button><nav id="keys"></nav></footer>
+<script src="xterm.js"></script><script src="addon-fit.js"></script><script src="addon-web-links.js"></script><script src="keys.js"></script><script src="terminal.js"></script>
+</body></html>
