@@ -114,13 +114,38 @@ function cellAt(touch) {
 }
 
 let touchState = null;
+let wheelGesture = null;
+function midpoint([a, b]) {
+    return {x:(a.clientX+b.clientX)/2, y:(a.clientY+b.clientY)/2};
+}
+function scrollWheel(point, steps) {
+    if (term.modes.mouseTrackingMode === 'none' && term.buffer.active.type === 'normal') {
+        term.scrollLines(steps);
+        return;
+    }
+    // Let xterm encode the active mouse protocol or alternate-screen keys.
+    const surface = screenElement.querySelector('.xterm-screen');
+    for (let i=0; i<Math.abs(steps); i++) {
+        surface.dispatchEvent(new WheelEvent('wheel', {
+            bubbles:true, cancelable:true, clientX:point.x, clientY:point.y,
+            deltaMode:WheelEvent.DOM_DELTA_LINE, deltaY:Math.sign(steps)
+        }));
+    }
+}
 screenElement.addEventListener('touchstart', e => {
-    if (e.target.closest('#menu')) return;
     if (e.touches.length !== 1) {
         clearTimeout(touchState?.timer);
         touchState = null;
+        wheelGesture = null;
+        if (e.touches.length === 2 && Array.from(e.touches).every(t => t.target.closest('.xterm'))) {
+            e.preventDefault();
+            e.stopPropagation();
+            hideMenu();
+            wheelGesture = {y:midpoint(e.touches).y, step:Math.max(16,cellAt(e.touches[0]).cellH)};
+        }
         return;
     }
+    if (e.target.closest('#menu')) return;
     const t = e.touches[0];
     const pos = cellAt(t);
     touchState = {
@@ -140,9 +165,21 @@ screenElement.addEventListener('touchstart', e => {
             showMenu();
         }, 380)
     };
-}, { passive: true });
+}, { capture:true, passive:false });
 
 screenElement.addEventListener('touchmove', e => {
+    if (wheelGesture) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.touches.length !== 2) return;
+        const point = midpoint(e.touches);
+        const steps = Math.trunc((point.y-wheelGesture.y)/wheelGesture.step);
+        if (steps) {
+            wheelGesture.y += steps*wheelGesture.step;
+            scrollWheel(point, steps);
+        }
+        return;
+    }
     if (!touchState || e.touches.length !== 1) return;
     const t = e.touches[0];
     const dx = t.clientX - touchState.startX;
@@ -172,9 +209,14 @@ screenElement.addEventListener('touchmove', e => {
     const from = Math.min(a, b);
     const to = Math.max(a, b);
     term.select(from % term.cols, Math.floor(from / term.cols), to - from + 1);
-}, { passive: false });
+}, { capture:true, passive:false });
 
 screenElement.addEventListener('touchend', e => {
+    if (wheelGesture) {
+        e.preventDefault();
+        if (!e.touches.length) wheelGesture = null;
+        return;
+    }
     if (!touchState) return;
     clearTimeout(touchState.timer);
     if (touchState.selecting) {
@@ -190,6 +232,7 @@ screenElement.addEventListener('touchend', e => {
 }, { passive: false });
 
 screenElement.addEventListener('touchcancel', () => {
+    wheelGesture = null;
     clearTimeout(touchState?.timer);
     touchState = null;
 }, { passive: true });
