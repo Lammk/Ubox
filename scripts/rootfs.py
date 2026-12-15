@@ -119,6 +119,16 @@ def build():
                     add(name,data,m.mode,m.uid,m.gid,m.issym(),hard)
                     packed[original] = name
         add('usr/lib/ubox/blink',blink)
+        add('usr/local/bin/ubox-info',b'''#!/bin/sh
+. /etc/os-release 2>/dev/null || true
+printf 'Ubox Environment\\n'
+printf '  OS      : %s\\n' "${PRETTY_NAME:-Ubuntu}"
+printf '  Kernel  : %s (%s)\\n' "$(uname -sr)" "$(uname -m)"
+printf '  User    : %s (uid=%s, shell=%s)\\n' "$(id -un)" "$(id -u)" "${SHELL:-unknown}"
+printf '  CPU     : %s cores\\n' "$(nproc 2>/dev/null || grep -c ^processor /proc/cpuinfo)"
+awk '/^MemTotal:/{t=$2}/^MemFree:/{f=$2}END{if(t)printf "  Memory  : %.0f MB total (%.0f MB free)\\n",t/1024,f/1024}' /proc/meminfo 2>/dev/null
+printf '  x86_64  : %s\\n' "$([ -x /usr/lib/ubox/blink ] && echo 'enabled (blink)' || echo 'disabled')"
+''',0o755)
         add('etc/hostname',b'ubox\n',0o644)
         add('etc/hosts',b'127.0.0.1 localhost ubox\n::1 localhost\n',0o644)
         add('etc/resolv.conf',b'nameserver 1.1.1.1\nnameserver 9.9.9.9\n',0o644)

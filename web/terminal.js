@@ -1,25 +1,27 @@
 'use strict';
-const post = message => window.webkit.messageHandlers.pty.postMessage(message);
-function openLink(event, url) {
-    if (!event.isTrusted || event.button !== 0) return;
-    event.preventDefault();
-    post({openURL:url});
-}
-const term = new Terminal({fontFamily:'Menlo, monospace',fontSize:13,scrollback:5000,cursorBlink:true,
-    linkHandler:{activate:openLink},
+const savedFont = Number(localStorage.getItem('ubox.fontSize'));
+const initialFont = Number.isFinite(savedFont) ? Math.min(24, Math.max(9, savedFont)) : 13;
+const term = new Terminal({fontFamily:'Menlo, monospace',fontSize:initialFont,scrollback:5000,cursorBlink:true,
     theme:{background:'#0b1016',foreground:'#e1e7f1',cursor:'#6aebbd',selectionBackground:'#345679',green:'#59dca4'}});
+const post = message => window.webkit.messageHandlers.pty.postMessage(message);
+const haptic = style => post({haptic:style||'light'});
 const fit = new FitAddon.FitAddon();
 term.loadAddon(fit);
-term.loadAddon(new WebLinksAddon.WebLinksAddon(openLink));
 const screenElement = document.getElementById('screen');
 term.open(screenElement);
 term.textarea.setAttribute('autocorrect','off');
 term.textarea.setAttribute('autocapitalize','off');
 term.textarea.spellcheck=false;
+
 const mods={Ctrl:false,Alt:false,Shift:false};
-let functions=false;
+const MODES = ['nav','fn','sym'];
+const SYMBOLS = ['/','~','|','-','_','>','<','{','}','[',']','\\','"',"'",'`',';',':','=','+','&','$','*'];
+let modeIndex=0;
 const nav=document.getElementById('keys');
 const fn=document.getElementById('fn');
+const settingsBtn=document.getElementById('settings');
+const toBottomBtn=document.getElementById('to-bottom');
+
 function update() {
     for (const b of nav.children) if (b.textContent in mods) b.setAttribute('aria-pressed',String(mods[b.textContent]));
 }
@@ -30,27 +32,40 @@ function send(data) {
     update();
 }
 function render() {
-    const row = functions ? Array.from({length:12},(_,i)=>'F'+(i+1)) : ['Esc','Tab','←','↓','↑','→','Home','End','Ins','Del','PgUp','PgDn','⌫','↵'];
+    const mode = MODES[modeIndex];
+    const row = mode==='fn'
+        ? Array.from({length:12},(_,i)=>'F'+(i+1))
+        : mode==='sym'
+        ? SYMBOLS
+        : ['Esc','Tab','←','↓','↑','→','Home','End','Ins','Del','PgUp','PgDn','⌫','↵'];
     nav.replaceChildren();
     for (const name of [...Object.keys(mods), ...row]) {
         const button=document.createElement('button');
         button.textContent=name;
         button.onmousedown=e=>e.preventDefault();
         button.onclick=()=>{
+            haptic('light');
             if (name in mods) { mods[name]=!mods[name]; update(); }
+            else if (mode==='sym') send(KeyMap.text(name,mods));
             else send(KeyMap.key(name,mods,term.modes.applicationCursorKeysMode));
             term.focus();
         };
         nav.appendChild(button);
     }
     nav.scrollLeft=0;
-    fn.textContent=functions?'ABC':'Fn';
+    fn.textContent = mode==='nav' ? 'Fn' : mode==='fn' ? 'Sym' : 'ABC';
     update();
 }
 fn.onmousedown=e=>e.preventDefault();
-fn.onclick=()=>{functions=!functions;render();term.focus();};
+fn.onclick=()=>{haptic('light');modeIndex=(modeIndex+1)%MODES.length;render();term.focus();};
+settingsBtn.onmousedown=e=>e.preventDefault();
+settingsBtn.onclick=()=>{haptic('light');post({settings:true});};
 render();
-window.receive = encoded => term.write(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),()=>post({ack:true}));
+
+window.receive = encoded => term.write(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),()=>{
+    post({ack:true});
+    updateScrollButton();
+});
 window.receivePaste = encoded => {
     const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
     term.paste(new TextDecoder().decode(bytes));
@@ -61,47 +76,103 @@ term.onBinary(d=>post({input:btoa(d)}));
 function layout() {
     if (screenElement.clientHeight<25) return;
     fit.fit(); post({cols:term.cols,rows:term.rows});
+    updateScrollButton();
 }
 new ResizeObserver(layout).observe(screenElement);
 requestAnimationFrame(layout);
 
 const menu = document.getElementById('menu');
+const linkBtn = document.getElementById('link-btn');
 const copyBtn = document.getElementById('copy-btn');
 const pasteBtn = document.getElementById('paste-btn');
+const fontDecBtn = document.getElementById('font-dec');
+const fontIncBtn = document.getElementById('font-inc');
 const clearBtn = document.getElementById('clear-btn');
 const pasteBarBtn = document.getElementById('paste');
 const toast = document.getElementById('toast');
 let toastTimer = null;
+let pendingURL = null;
+
 function showToast(msg) {
     toast.textContent = msg;
     toast.style.display = 'block';
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { toast.style.display = 'none'; }, 1200);
 }
-function hideMenu() { menu.classList.remove('show'); }
+function setFontSize(size) {
+    const next = Math.min(24, Math.max(9, Math.round(size)));
+    if (term.options.fontSize === next) return;
+    term.options.fontSize = next;
+    try { localStorage.setItem('ubox.fontSize', String(next)); } catch {}
+    layout();
+    showToast(next + 'px');
+}
+function hideMenu() {
+    pendingURL = null;
+    linkBtn.style.display = 'none';
+    menu.classList.remove('show');
+}
 function showMenu() {
     copyBtn.style.display = term.hasSelection() ? 'inline-block' : 'none';
+    linkBtn.style.display = pendingURL ? 'inline-block' : 'none';
     menu.classList.add('show');
 }
 function doCopy() {
     const text = term.getSelection();
-    if (text) { post({copy:text}); showToast('Copied'); }
+    if (text) { haptic('light'); post({copy:text}); showToast('Copied'); }
     term.clearSelection();
     hideMenu();
     term.focus();
 }
 function doPaste() {
+    haptic('light');
     post({paste:true});
     hideMenu();
     term.focus();
 }
-for (const btn of [copyBtn, pasteBtn, clearBtn, pasteBarBtn]) {
+for (const btn of [linkBtn, copyBtn, pasteBtn, fontDecBtn, fontIncBtn, clearBtn, pasteBarBtn, toBottomBtn]) {
     btn.onmousedown = e => e.preventDefault();
 }
+linkBtn.onclick = () => {
+    if (pendingURL) { haptic('light'); post({openURL:pendingURL}); }
+    hideMenu();
+    term.focus();
+};
 copyBtn.onclick = doCopy;
 pasteBtn.onclick = doPaste;
 pasteBarBtn.onclick = doPaste;
+fontDecBtn.onclick = () => { haptic('light'); setFontSize(term.options.fontSize - 1); };
+fontIncBtn.onclick = () => { haptic('light'); setFontSize(term.options.fontSize + 1); };
 clearBtn.onclick = () => { term.clearSelection(); hideMenu(); term.focus(); };
+
+function updateScrollButton() {
+    const buf = term.buffer.active;
+    toBottomBtn.classList.toggle('show', buf.viewportY < buf.baseY);
+}
+term.onScroll(updateScrollButton);
+toBottomBtn.onclick = () => {
+    haptic('light');
+    cancelMomentum();
+    term.scrollToBottom();
+    updateScrollButton();
+    term.focus();
+};
+
+// OSC 52 clipboard support (vim, tmux, neovim, CLI tools)
+if (term.parser && term.parser.registerOscHandler) {
+    term.parser.registerOscHandler(52, data => {
+        const sep = data.indexOf(';');
+        if (sep < 0) return false;
+        const payload = data.slice(sep + 1);
+        if (!payload || payload === '?') return true;
+        try {
+            const bytes = Uint8Array.from(atob(payload), c => c.charCodeAt(0));
+            const text = new TextDecoder().decode(bytes);
+            if (text) { post({copy:text}); showToast('Copied'); }
+        } catch {}
+        return true;
+    });
+}
 
 function cellAt(touch) {
     const xtermScreen = screenElement.querySelector('.xterm-screen') || screenElement;
@@ -113,45 +184,72 @@ function cellAt(touch) {
     return { col, row: term.buffer.active.viewportY + row, cellH };
 }
 
-let touchState = null;
-let wheelGesture = null;
-function midpoint([a, b]) {
-    return {x:(a.clientX+b.clientX)/2, y:(a.clientY+b.clientY)/2};
+function urlAtCell(col, bufferRow) {
+    const line = term.buffer.active.getLine(bufferRow);
+    if (!line) return null;
+    const text = line.translateToString(true);
+    const re = /https?:\/\/[^\s<>"'`)\]]+/g;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+        let url = m[0].replace(/[.,;:!?]+$/, '');
+        if (col >= m.index && col < m.index + url.length) return url;
+    }
+    return null;
 }
-function scrollWheel(point, steps) {
-    if (term.modes.mouseTrackingMode === 'none' && term.buffer.active.type === 'normal') {
-        term.scrollLines(steps);
+
+let momentumRaf = 0;
+function cancelMomentum() {
+    if (momentumRaf) { cancelAnimationFrame(momentumRaf); momentumRaf = 0; }
+}
+function startMomentum(velocityPxPerFrame, cellH) {
+    cancelMomentum();
+    let v = velocityPxPerFrame;
+    let accum = 0;
+    function step() {
+        v *= 0.90;
+        if (Math.abs(v) < 0.6) { momentumRaf = 0; return; }
+        accum += v;
+        const lines = Math.trunc(accum / cellH);
+        if (lines !== 0) {
+            term.scrollLines(lines);
+            accum -= lines * cellH;
+            updateScrollButton();
+        }
+        momentumRaf = requestAnimationFrame(step);
+    }
+    momentumRaf = requestAnimationFrame(step);
+}
+
+let touchState = null;
+let pinchState = null;
+screenElement.addEventListener('touchstart', e => {
+    if (e.target.closest('#menu') || e.target.closest('#to-bottom')) return;
+    cancelMomentum();
+    if (e.touches.length === 2) {
+        clearTimeout(touchState?.timer);
+        touchState = null;
+        const [a, b] = e.touches;
+        pinchState = {
+            dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+            baseFont: term.options.fontSize
+        };
         return;
     }
-    // Let xterm encode the active mouse protocol or alternate-screen keys.
-    const surface = screenElement.querySelector('.xterm-screen');
-    for (let i=0; i<Math.abs(steps); i++) {
-        surface.dispatchEvent(new WheelEvent('wheel', {
-            bubbles:true, cancelable:true, clientX:point.x, clientY:point.y,
-            deltaMode:WheelEvent.DOM_DELTA_LINE, deltaY:Math.sign(steps)
-        }));
-    }
-}
-screenElement.addEventListener('touchstart', e => {
     if (e.touches.length !== 1) {
         clearTimeout(touchState?.timer);
         touchState = null;
-        wheelGesture = null;
-        if (e.touches.length === 2 && Array.from(e.touches).every(t => t.target.closest('.xterm'))) {
-            e.preventDefault();
-            e.stopPropagation();
-            hideMenu();
-            wheelGesture = {y:midpoint(e.touches).y, step:Math.max(16,cellAt(e.touches[0]).cellH)};
-        }
+        pinchState = null;
         return;
     }
-    if (e.target.closest('#menu')) return;
+    pinchState = null;
     const t = e.touches[0];
     const pos = cellAt(t);
     touchState = {
         startX: t.clientX,
         startY: t.clientY,
         lastY: t.clientY,
+        lastTime: performance.now(),
+        velocity: 0,
         accumY: 0,
         cellH: pos.cellH,
         anchorCol: pos.col,
@@ -161,23 +259,19 @@ screenElement.addEventListener('touchstart', e => {
         timer: setTimeout(() => {
             if (!touchState || touchState.moved) return;
             touchState.selecting = true;
+            haptic('medium');
             term.select(touchState.anchorCol, touchState.anchorRow, 1);
             showMenu();
         }, 380)
     };
-}, { capture:true, passive:false });
+}, { passive: true });
 
 screenElement.addEventListener('touchmove', e => {
-    if (wheelGesture) {
+    if (pinchState && e.touches.length === 2) {
         e.preventDefault();
-        e.stopPropagation();
-        if (e.touches.length !== 2) return;
-        const point = midpoint(e.touches);
-        const steps = Math.trunc((point.y-wheelGesture.y)/wheelGesture.step);
-        if (steps) {
-            wheelGesture.y += steps*wheelGesture.step;
-            scrollWheel(point, steps);
-        }
+        const [a, b] = e.touches;
+        const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+        if (pinchState.dist > 10) setFontSize(pinchState.baseFont * (dist / pinchState.dist));
         return;
     }
     if (!touchState || e.touches.length !== 1) return;
@@ -192,12 +286,18 @@ screenElement.addEventListener('touchmove', e => {
         }
         if (touchState.moved) {
             e.preventDefault();
-            touchState.accumY += touchState.lastY - t.clientY;
+            const now = performance.now();
+            const stepY = touchState.lastY - t.clientY;
+            const dt = Math.max(1, now - touchState.lastTime);
+            touchState.velocity = touchState.velocity * 0.6 + (stepY / dt * 16.6) * 0.4;
+            touchState.lastTime = now;
+            touchState.accumY += stepY;
             touchState.lastY = t.clientY;
             const lines = Math.trunc(touchState.accumY / touchState.cellH);
             if (lines !== 0) {
                 term.scrollLines(lines);
                 touchState.accumY -= lines * touchState.cellH;
+                updateScrollButton();
             }
         }
         return;
@@ -209,30 +309,34 @@ screenElement.addEventListener('touchmove', e => {
     const from = Math.min(a, b);
     const to = Math.max(a, b);
     term.select(from % term.cols, Math.floor(from / term.cols), to - from + 1);
-}, { capture:true, passive:false });
+}, { passive: false });
 
 screenElement.addEventListener('touchend', e => {
-    if (wheelGesture) {
-        e.preventDefault();
-        if (!e.touches.length) wheelGesture = null;
+    if (pinchState && e.touches.length < 2) {
+        pinchState = null;
         return;
     }
     if (!touchState) return;
     clearTimeout(touchState.timer);
     if (touchState.selecting) {
-        e.preventDefault();
         showMenu();
-    } else if (!touchState.moved && !e.target.closest('#menu')) {
-        if (menu.classList.contains('show')) {
+    } else if (touchState.moved) {
+        if (Math.abs(touchState.velocity) > 3) startMomentum(touchState.velocity, touchState.cellH);
+    } else if (!e.target.closest('#menu') && !e.target.closest('#to-bottom')) {
+        const hitURL = urlAtCell(touchState.anchorCol, touchState.anchorRow);
+        if (hitURL) {
+            pendingURL = hitURL;
+            showMenu();
+        } else if (menu.classList.contains('show')) {
             term.clearSelection();
             hideMenu();
         }
     }
     touchState = null;
-}, { passive: false });
+}, { passive: true });
 
 screenElement.addEventListener('touchcancel', () => {
-    wheelGesture = null;
     clearTimeout(touchState?.timer);
     touchState = null;
+    pinchState = null;
 }, { passive: true });

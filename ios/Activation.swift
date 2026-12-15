@@ -1,6 +1,7 @@
 import UIKit
 import SwiftUI
 import Combine
+import Network
 
 enum JITActivation {
     static var modern: Bool { ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 }
@@ -92,14 +93,100 @@ struct ModernJIT: View {
     }
 }
 
+@available(iOS 26, *)
+struct AutoBuiltInJITOverlay: View {
+    @ObservedObject var setup = JITSetupModel.shared
+    @ObservedObject var check = JITStatusModel.shared
+    @Binding var active: Bool
+    @State private var started = false
+    @State private var activating = false
+    @State private var probe: NWConnection?
+    @State private var deadline: DispatchWorkItem?
+    var body: some View {
+        Color.black.ignoresSafeArea()
+            .onAppear { begin() }
+            .onDisappear { cancelProbe() }
+            .onChange(of: check.status.ready) { ready in
+                if ready { cancelProbe(); active = false }
+            }
+            .onChange(of: setup.error) { err in
+                if err != nil { cancelProbe(); active = false }
+            }
+            .onChange(of: setup.busy) { busy in
+                if activating && !busy && !check.status.ready {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        if !check.status.ready && !setup.busy { active = false }
+                    }
+                }
+            }
+    }
+    private func begin() {
+        guard !started else { return }
+        started = true
+        check.refresh { status in
+            if status.ready { active = false; return }
+            setup.refreshPairing()
+            guard setup.method == .builtIn, setup.paired else { active = false; return }
+            probeLocalDevVPN()
+        }
+    }
+    private func probeLocalDevVPN() {
+        let conn = NWConnection(host: "10.7.0.1", port: 49152, using: .tcp)
+        probe = conn
+        var settled = false
+        let finish: (Bool) -> Void = { connected in
+            guard !settled else { return }
+            settled = true
+            cancelProbe()
+            if connected {
+                activating = true
+                setup.activate()
+            } else {
+                active = false
+            }
+        }
+        conn.stateUpdateHandler = { state in
+            switch state {
+            case .ready: finish(true)
+            case .failed: finish(false)
+            default: break
+            }
+        }
+        let work = DispatchWorkItem { finish(false) }
+        deadline = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: work)
+        conn.start(queue: .main)
+    }
+    private func cancelProbe() {
+        deadline?.cancel(); deadline = nil
+        probe?.stateUpdateHandler = nil
+        probe?.cancel(); probe = nil
+    }
+}
+
 struct Gate: View {
     @ObservedObject private var check = JITStatusModel.shared
     @Environment(\.scenePhase) private var phase
     @State private var message = "Waiting for CS_DEBUGGED or TrollStore JIT entitlement."
+    @State private var autoScreen: Bool
+    init() {
+        var shouldAuto = false
+        if #available(iOS 26, *) {
+            let setup = JITSetupModel.shared
+            shouldAuto = setup.method == .builtIn && setup.paired && !JITStatusModel.shared.status.ready
+        }
+        _autoScreen = State(initialValue: shouldAuto)
+    }
     var body: some View {
         Group {
             if check.status.ready {
-                ConsoleView()
+                TerminalContainer()
+            } else if autoScreen {
+                if #available(iOS 26, *) {
+                    AutoBuiltInJITOverlay(active: $autoScreen)
+                } else {
+                    Color.black.ignoresSafeArea().onAppear { autoScreen = false }
+                }
             } else {
                 ScrollView {
                     VStack(alignment: .leading,spacing: 20) {
@@ -119,9 +206,9 @@ struct Gate: View {
                 }
             }
         }.tint(.mint).preferredColorScheme(.dark)
-        .onAppear { check.refresh() }
+        .onAppear { if !autoScreen { check.refresh() } }
         .onChange(of: phase) { value in
-            if value == .active && !check.status.ready {
+            if value == .active && !check.status.ready && !autoScreen {
                 if #available(iOS 26, *) { JITSetupModel.shared.applicationBecameActive() }
                 else { check.refresh() }
             } else if value == .background && check.status.ready { ub_flush() }

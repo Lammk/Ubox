@@ -49,6 +49,23 @@ def build(ios):
     assert fake_src.count('if (is_under_bind_mount(entry_path)) {') == 1
     assert fake_src.count('if (is_under_readonly_bind_mount(dst))\n        return _EROFS;\n    db_begin_write(fs);') == 1
     assert fake_src.count('if (is_under_readonly_bind_mount(src) || is_under_readonly_bind_mount(dst))\n        return _EROFS;\n    db_begin_write(fs);') == 1
+    stat_tail = '    db_commit(fs);\n    if (err < 0)\n        return err;\n    fake_stat->inode = inode;\n    fake_stat->mode = ishstat.mode;'
+    assert fake_src.count(stat_tail) == 1
+    stat_heal = (
+        '    db_commit(fs);\n'
+        '    if (err < 0)\n'
+        '        return err;\n'
+        '    if (!S_ISLNK(ishstat.mode) && !S_ISCHR(ishstat.mode) && !S_ISBLK(ishstat.mode) &&\n'
+        '        !S_ISFIFO(ishstat.mode) && !S_ISSOCK(ishstat.mode) &&\n'
+        '        S_ISDIR(ishstat.mode) != S_ISDIR(fake_stat->mode)) {\n'
+        '        ishstat.mode = S_ISDIR(fake_stat->mode) ? (S_IFDIR | 0755) : (S_IFREG | 0644 | (fake_stat->mode & 0111));\n'
+        '        db_begin_write(fs);\n'
+        '        inode_write_stat(fs, inode, &ishstat);\n'
+        '        db_commit(fs);\n'
+        '    }\n'
+        '    fake_stat->inode = inode;\n'
+        '    fake_stat->mode = ishstat.mode;'
+    )
     fake_src = (fake_src
         .replace('if (is_under_bind_mount(path)) {', 'if (1) {')
         .replace('if (is_under_bind_mount(path))\n        bind_mount_ensure_inode(fs, mount, path);', 'bind_mount_ensure_inode(fs, mount, path);')
@@ -56,7 +73,8 @@ def build(ios):
         .replace('if (is_under_readonly_bind_mount(dst))\n        return _EROFS;\n    db_begin_write(fs);',
                  'if (is_under_readonly_bind_mount(dst))\n        return _EROFS;\n    bind_mount_ensure_inode(fs, mount, src);\n    db_begin_write(fs);')
         .replace('if (is_under_readonly_bind_mount(src) || is_under_readonly_bind_mount(dst))\n        return _EROFS;\n    db_begin_write(fs);',
-                 'if (is_under_readonly_bind_mount(src) || is_under_readonly_bind_mount(dst))\n        return _EROFS;\n    bind_mount_ensure_inode(fs, mount, src);\n    db_begin_write(fs);'))
+                 'if (is_under_readonly_bind_mount(src) || is_under_readonly_bind_mount(dst))\n        return _EROFS;\n    bind_mount_ensure_inode(fs, mount, src);\n    db_begin_write(fs);')
+        .replace(stat_tail, stat_heal))
     generated(out/'fake.c', fake_src)
     paths.append(out/'fake.c')
     if not ios:

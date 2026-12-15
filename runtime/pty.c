@@ -110,10 +110,41 @@ int ub_start(const char *root,int cols,int rows,void (*sink)(const void *,size_t
     current->files->files[0]=io;
     current->files->files[1]=fd_retain(io);
     current->files->files[2]=fd_retain(io);
-    const char env[]="HOME=/root\0USER=root\0LOGNAME=root\0SHELL=/bin/bash\0LANG=C.UTF-8\0"
+    const char *base_env="HOME=/root\0USER=root\0LOGNAME=root\0SHELL=/bin/bash\0LANG=C.UTF-8\0"
         "TMPDIR=/tmp\0PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\0TERM=xterm-256color\0"
         "COLORTERM=truecolor\0PS1=\\[\\e[38;5;78m\\]ubox\\[\\e[0m\\] \\w # \0";
-    CHECK(do_execve("/bin/bash",3,"bash\0-l\0-i\0",env));
+#ifdef __APPLE__
+    char env[512];
+    size_t base_len = sizeof("HOME=/root\0USER=root\0LOGNAME=root\0SHELL=/bin/bash\0LANG=C.UTF-8\0"
+        "TMPDIR=/tmp\0PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\0TERM=xterm-256color\0"
+        "COLORTERM=truecolor\0PS1=\\[\\e[38;5;78m\\]ubox\\[\\e[0m\\] \\w # \0") - 1;
+    memcpy(env, base_env, base_len);
+    const char *u = getenv("UBOX_USER");
+    char clean_user[33] = "root";
+    if (u && *u) {
+        size_t j = 0;
+        for (size_t i = 0; u[i] && j < 32; i++) {
+            unsigned char c = (unsigned char)u[i];
+            if ((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'||c=='-') clean_user[j++]=(char)c;
+        }
+        if (j > 0) clean_user[j] = '\0';
+    }
+    int added = snprintf(env + base_len, sizeof(env) - base_len - 1, "UBOX_USER=%s", clean_user);
+    env[base_len + (added > 0 ? (size_t)added + 1 : 0)] = '\0';
+    const char loop_args[] =
+        "sh\0-c\0"
+        "while true; do "
+        "u=\"${UBOX_USER:-root}\"; "
+        "if [ \"$u\" != \"root\" ] && grep -q \"^${u}:\" /etc/passwd 2>/dev/null; then su - \"$u\"; "
+        "else /bin/bash -l -i; fi; "
+        "code=$?; "
+        "printf '\\r\\n[Ubox] Shell exited (%d). Press Enter to start a new session...\\r\\n' \"$code\"; "
+        "read -r _; "
+        "done\0";
+    CHECK(do_execve("/bin/sh", 3, loop_args, env));
+#else
+    CHECK(do_execve("/bin/bash",3,"bash\0-l\0-i\0",base_env));
+#endif
     // Retain the initial reference for the lifetime of this single-session host.
     atomic_store(&active,tty);
     ub_resize(cols,rows);

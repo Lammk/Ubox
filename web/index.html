@@ -11,10 +11,13 @@ html,body { height:100%; margin:0; overflow:hidden; background:#0b1016; color:#e
 body { display:flex; flex-direction:column }
 main { flex:1; min-height:0; padding:5px 0 2px 5px; position:relative }
 .xterm .xterm-viewport { -webkit-overflow-scrolling:touch; touch-action:pan-y }
-#menu { position:absolute; top:10px; right:12px; z-index:20; display:none; gap:6px; padding:5px; background:#111923ee; border:1px solid #303c4b; border-radius:10px; backdrop-filter:blur(8px) }
+#menu { position:absolute; top:10px; right:12px; z-index:20; display:none; flex-wrap:wrap; justify-content:flex-end; gap:6px; padding:5px; max-width:calc(100% - 24px); background:#111923ee; border:1px solid #303c4b; border-radius:10px; backdrop-filter:blur(8px) }
 #menu.show { display:flex }
-#menu button { height:34px; min-width:54px; font-size:12px }
+#menu button { height:34px; min-width:44px; font-size:12px; padding:0 9px }
+#link-btn { color:#071812; background:#6aebbd; border-color:#6aebbd; display:none }
 #toast { position:absolute; top:12px; left:50%; transform:translateX(-50%); z-index:21; padding:6px 12px; border-radius:8px; background:#6aebbd; color:#071812; font-weight:600; font-size:12px; display:none; pointer-events:none }
+#to-bottom { position:absolute; right:12px; bottom:12px; z-index:19; width:38px; min-width:38px; height:38px; padding:0; border-radius:19px; background:#182432e6; border:1px solid #303c4b; color:#6aebbd; font-size:16px; display:none; align-items:center; justify-content:center; backdrop-filter:blur(6px) }
+#to-bottom.show { display:flex }
 footer { background:#111923; padding:5px; display:flex; align-items:center; gap:5px; border-top:1px solid #25303c }
 nav { display:flex; overflow-x:auto; gap:5px; scrollbar-width:none; touch-action:pan-x }
 nav::-webkit-scrollbar { display:none }
@@ -22,11 +25,20 @@ button { flex:none; min-width:42px; height:41px; padding:0 9px; border:1px solid
 button[aria-pressed=true], button:active { color:#071812; background:#6aebbd }
 #fn { color:#6aebbd; background:#122b2a; border-color:#215044 }
 #paste { color:#e1e7f1; background:#182432; border-color:#2c3d4f }
+#settings { min-width:38px; padding:0 8px; color:#b8c4d4; background:#182432; border-color:#2c3d4f; font-size:16px }
 </style></head><body>
 <main id="screen">
-  <div id="menu"><button id="copy-btn">Copy</button><button id="paste-btn">Paste</button><button id="clear-btn">Clear</button></div>
+  <div id="menu">
+    <button id="link-btn">Open Link</button>
+    <button id="copy-btn">Copy</button>
+    <button id="paste-btn">Paste</button>
+    <button id="font-dec" aria-label="Decrease font size">A-</button>
+    <button id="font-inc" aria-label="Increase font size">A+</button>
+    <button id="clear-btn">Close</button>
+  </div>
   <div id="toast">Copied</div>
+  <button id="to-bottom" aria-label="Scroll to bottom">↓</button>
 </main>
-<footer><button id="fn" aria-label="Toggle function keys row">Fn</button><button id="paste" aria-label="Paste from clipboard">Paste</button><nav id="keys"></nav></footer>
-<script src="xterm.js"></script><script src="addon-fit.js"></script><script src="addon-web-links.js"></script><script src="keys.js"></script><script src="terminal.js"></script>
+<footer><button id="fn" aria-label="Cycle key rows">Fn</button><button id="paste" aria-label="Paste from clipboard">Paste</button><button id="settings" aria-label="Open settings">⚙</button><nav id="keys"></nav></footer>
+<script src="xterm.js"></script><script src="addon-fit.js"></script><script src="keys.js"></script><script src="terminal.js"></script>
 </body></html>

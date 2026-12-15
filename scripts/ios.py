@@ -32,7 +32,7 @@ def swift(name,version,target,*args):
         '-framework','Foundation','-I',notifications,'-I',headers,'-I',ROOT/'runtime','-O','-whole-module-optimization',
         shell/'JITProtocol/JITMessages.swift',*src,'-o',obj,timeout=800)
     links = ['-e','_NSExtensionMain','-F',framework.parent,'-framework','StikJIT','-rpath','@executable_path/../../Frameworks'] if name=='UboxJIT' else [
-        '-lc++','-lsqlite3','-lz','-lresolv','-framework','Security','-framework','UIKit','-framework','WebKit','-framework','SystemConfiguration','-rpath','@executable_path/Frameworks']
+        '-lc++','-lsqlite3','-lz','-lresolv','-framework','Security','-framework','UIKit','-framework','WebKit','-framework','AVFoundation','-framework','SystemConfiguration','-rpath','@executable_path/Frameworks']
     run(DARWIN/'toolset/bin/orig/ld64.lld','-arch','arm64','-platform_version','ios',version,'27.1','-syslibroot',SDK,
         '-L',resources/'iphoneos','-L',SDK/'usr/lib/swift','-L',DARWIN/info['librarySearchPaths'][0],'-rpath','/usr/lib/swift',
         '-framework','Foundation','-lSystem','-lobjc','-lswiftCore','-dead_strip',obj,*objects,*links,clangrt,'-o',target/name)
@@ -80,13 +80,13 @@ def main_binary(app,archive):
         objects.append(obj)
     swift('ubox','15.0',app,'-import-objc-header',ROOT/'ios/bridge.h',*sorted((ROOT/'ios').glob('*.swift')),
           work/'Setup.swift',shell/'JITStartup.swift',shell/'JITReadiness.swift',shell/'PairingNotifications.swift',
-          *objects,lib,archive,'-framework','Security','-framework','UIKit','-framework','WebKit',
+          *objects,lib,archive,'-framework','Security','-framework','UIKit','-framework','WebKit','-framework','AVFoundation',
           '-framework','SystemConfiguration','-lc++','-lsqlite3','-lz','-lresolv','-Xlinker','-dead_strip',
           '-Xlinker','-rpath','-Xlinker','@executable_path/Frameworks')
     plist(app,'ubox','APPL',identifier,'15.0',CFBundleDisplayName='Ubox',UIDeviceFamily=[1,2],UILaunchScreen={},
           CFBundleIcons={'CFBundlePrimaryIcon':{'CFBundleIconFiles':['AppIcon60x60']}},
           **{'CFBundleIcons~ipad':{'CFBundlePrimaryIcon':{'CFBundleIconFiles':['AppIcon76x76','AppIcon83.5x83.5']}}},
-          UIFileSharingEnabled=True,LSSupportsOpeningDocumentsInPlace=True,
+          UIFileSharingEnabled=True,LSSupportsOpeningDocumentsInPlace=True,UIBackgroundModes=['audio'],
           LSRequiresIPhoneOS=True,UIRequiredDeviceCapabilities=['arm64'],UIUserInterfaceStyle='Dark',
           UISupportedInterfaceOrientations=['UIInterfaceOrientation'+s for s in ('Portrait','PortraitUpsideDown','LandscapeLeft','LandscapeRight')],
           NSBonjourServices=['_remotepairing-pairable-host._tcp'],NSLocalNetworkUsageDescription='Connect to your own device to enable JIT.',
